@@ -34,25 +34,92 @@ def _motion_workflow(mem_gb, omp_nthreads, name="bold_hmc_wf"):
     return wf
 
 
+def _settings():
+    motion = os.environ.get("WARPPREP_MOTION", "stock")
+    volume = os.environ.get("WARPPREP_VOLUME", "stock")
+    if {motion, volume} - {"stock", "cuda"}:
+        raise ValueError("Backends must be stock or cuda")
+    if motion == "cuda" and not all(os.environ.get(k) for k in (
+            "WARPPREP_QUEUE", "WARPPREP_DEVICE_UUID")):
+        raise RuntimeError("Set WARPPREP_QUEUE and WARPPREP_DEVICE_UUID")
+    if volume == "cuda" and not os.environ.get("WARPPREP_VOLUME_UUID"):
+        raise RuntimeError("Set WARPPREP_VOLUME_UUID for local volume processing")
+    if os.environ.get("WARPPREP_VERIFY", "0") not in ("0", "1"):
+        raise ValueError("WARPPREP_VERIFY must be 0 or 1")
+    return motion, volume
+
+
+def _series(**kwargs):
+    from .volume import StreamingSeries
+    if os.environ.get("WARPPREP_PIGZ"):
+        kwargs["warp_pigz"] = str(Path(os.environ["WARPPREP_PIGZ"]).resolve(strict=True))
+    if os.environ.get("WARPPREP_PROFILE") and not os.environ.get("WARPPREP_SLOTS"):
+        kwargs["warp_profile"] = str(Path(os.environ["WARPPREP_PROFILE"]).resolve(strict=True))
+    return StreamingSeries(
+        warp_slots=int(os.environ.get("WARPPREP_SLOTS", "4")),
+        warp_threads=int(os.environ.get("WARPPREP_THREADS", "4")),
+        warp_uuid=os.environ["WARPPREP_VOLUME_UUID"],
+        warp_verify=os.environ.get("WARPPREP_VERIFY", "0") == "1",
+        **kwargs,
+    )
+
+
 def build_workflow(config_file, retval):
-    """This importable target executes inside the actual workflow-building process."""
-    from fmriprep.workflows.bold import fit
+    """Install adapters during construction of single-echo nodes only."""
+    from contextlib import ExitStack
+    from unittest.mock import patch
+    from fmriprep.workflows.bold import apply, base, fit
 
     from .nipype import SharedMotion
+    from .volume import StreamingSeries
 
-    stock = fit.init_bold_hmc_wf
-    try:
-        fit.init_bold_hmc_wf = _motion_workflow
+    motion, volume = _settings()
+    original = base.init_bold_wf
+    native = base.init_bold_native_wf
+    skipped = 0
+    eligible = 0
+
+    def stream_native(*args, **kwargs):
+        # Leave reference-image unwarping in the upstream fitting workflow.
+        with patch.object(fit, "ResampleSeries", _series):
+            return native(*args, **kwargs)
+
+    def single_echo(*, bold_series, **kwargs):
+        nonlocal skipped, eligible
+        if len(bold_series) != 1:
+            skipped += 1
+            config.loggers.workflow.info("WarpPrep keeps multi-echo runs on stock backends")
+            return original(bold_series=bold_series, **kwargs)
+        with ExitStack() as scope:
+            if motion == "cuda":
+                scope.enter_context(patch.object(fit, "init_bold_hmc_wf", _motion_workflow))
+            if volume == "cuda":
+                scope.enter_context(patch.object(base, "init_bold_native_wf", stream_native))
+                scope.enter_context(patch.object(apply, "ResampleSeries", _series))
+            result = original(bold_series=bold_series, **kwargs)
+            if result is not None:
+                eligible += 1
+            return result
+
+    with patch.object(base, "init_bold_wf", single_echo):
         result = _build_stock(config_file, retval)
-    finally:
-        fit.init_bold_hmc_wf = stock
     if not retval.get("return_code") and retval.get("workflow") is not None:
         nodes = retval["workflow"]._get_all_nodes()
         count = sum(isinstance(node.interface, SharedMotion) for node in nodes)
-        if not count or any(node.name == "mcflirt" for node in nodes):
+        volumes = sum(isinstance(node.interface, StreamingSeries) for node in nodes)
+        if eligible and motion == "cuda" and count != eligible:
             retval["return_code"] = 1
-            raise RuntimeError("Expected fresh WarpPrep motion nodes, without stock HMC")
-        config.loggers.workflow.info("WarpPrep graph contains %d motion nodes", count)
+            raise RuntimeError("Expected a fresh motion node for every eligible run")
+        if eligible and volume == "cuda" and not volumes:
+            retval["return_code"] = 1
+            raise RuntimeError("No volume nodes for requested streaming backend")
+        if not skipped and not eligible and "cuda" in (volume, motion):
+            retval["return_code"] = 1
+            raise RuntimeError("No recognized BOLD workflow for requested backend")
+        config.loggers.workflow.info(
+            "WarpPrep graph contains %d motion and %d volume nodes, %d multi-echo bypasses",
+            count, volumes, skipped,
+        )
     return result
 
 
@@ -61,8 +128,7 @@ def main():
 
     if version("fmriprep") != "25.2.5":
         raise RuntimeError("This experimental adapter requires fMRIPrep 25.2.5")
-    if not os.environ.get("WARPPREP_QUEUE") or not os.environ.get("WARPPREP_DEVICE_UUID"):
-        raise RuntimeError("Set WARPPREP_QUEUE and WARPPREP_DEVICE_UUID")
+    _settings()
     original = upstream.build_workflow
     try:
         upstream.build_workflow = build_workflow

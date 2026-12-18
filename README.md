@@ -92,9 +92,53 @@ workflow host to the same UUID. For a single BOLD run, start the worker with
 python -c 'import os; from warpprep.runtime.exchange import serve; serve(os.environ["WARPPREP_QUEUE"], limit=1, idle_timeout=7200)'
 ```
 
-Then launch `warpprep-fmriprep` with the usual participant arguments. Set the
+Set `WARPPREP_MOTION=cuda` and launch `warpprep-fmriprep` with the usual participant arguments. Set the
 worker limit to the number of expected motion nodes. Each exchange temporarily
 copies the source and reference. Matrices, receipts and failed inputs remain
 private to this directory. A timeout or mismatched receipt fails the job. Review
 failed work and use a fresh queue for a retry. Run the original executable with
 separate work and output directories to use the unmodified backend.
+
+### Volume resampling
+
+Both backends in the experimental wrapper default to `stock`. To keep
+MCFLIRT and enable local CUDA volume resampling, install matching CuPy and
+CUDA libraries alongside fMRIPrep 25.2.5. Set `WARPPREP_VOLUME=cuda` and
+`WARPPREP_VOLUME_UUID` to the full GPU UUID. Start `warpprep-fmriprep` with
+fresh work and output directories. Check the graph counts, eligible volume
+node receipts (`warpprep-volume.json`), stage logs and derivative grids.
+Changing either backend requires a fresh work directory. Do not share
+Nipype caches across versions.
+
+This adapter targets single-echo 4D runs with an ordered rigid series.
+The upstream workflow constructs the reference, STC and reconstructed field.
+Each target uses a separate composed pull from the source frames.
+Multi-echo workflows stay with fMRIPrep. Unsupported interpolation options
+return to the original sampler. A missing device, inconsistent transform
+series or invalid target field fails the run. Keep the unmodified executable
+available for rollback. File outputs are published atomically on Linux
+filesystems supporting hard links and directory fsync.
+
+- `WARPPREP_SLOTS` sets 1–8 lanes, default 4. Each lane reuses its own
+  pinned buffers and CUDA stream. A fixed per-device pool limit and a
+  conservative lane-size admission check bound in-flight allocations.
+  Reserve extra host memory for the fixed coordinate transform and reader.
+- `WARPPREP_PIGZ` specifies a local executable for piped gzip. Set
+  `WARPPREP_THREADS` for that subprocess, default 4. With no executable
+  the writer uses Python gzip. Uncompressed filenames bypass compression.
+- `WARPPREP_VERIFY=1` enables a full output readback. By default no
+  second output pass runs. The input stream is always read through its end.
+- `warpprep.runtime.calibration.calibrate` takes an explicit development
+  request, output format, scratch directory, device and compression settings.
+  Save its return value as JSON. `WARPPREP_PROFILE` reads that file when
+  a manual slot count is absent. Mismatched hardware, code, grid, readback
+  or format settings select one lane. No implicit calibration uses study data.
+- For multiple independent requests on one host, use
+  `warpprep.runtime.series.SeriesPool` under a guarded Python main function.
+  Its device indices follow the visible CUDA set. Use one pool per allocation.
+  Each process handles a single series at a time. An incomplete batch can
+  leave completed files, so validate those before resubmitting remaining
+  requests to new output paths.
+
+This is an experimental numerical interface. No performance or interchangeability
+claim extends to untested workflows, datasets or software versions.
