@@ -123,6 +123,10 @@ filesystems supporting hard links and directory fsync.
   pinned buffers and CUDA stream. A fixed per-device pool limit and a
   conservative lane-size admission check bound in-flight allocations.
   Reserve extra host memory for the fixed coordinate transform and reader.
+- Make the matching CUDA runtime, NVRTC, cuBLAS and cuBLASLt libraries
+  visible inside the workflow environment. Test a matrix multiplication
+  and a cubic interpolation there before running a full subject. Device
+  selection compares the complete binary driver UUID, including zero bytes.
 - `WARPPREP_PIGZ` specifies a local executable for piped gzip. Set
   `WARPPREP_THREADS` for that subprocess, default 4. With no executable
   the writer uses Python gzip. Uncompressed filenames bypass compression.

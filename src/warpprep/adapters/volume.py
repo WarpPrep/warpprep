@@ -13,6 +13,7 @@ import nibabel as nb
 from nipype.interfaces.base import File, traits
 from nipype.utils.filemanip import fname_presuffix
 
+from ..runtime.device import device_uuid
 from .series import resample
 
 
@@ -37,8 +38,7 @@ def _device(identifier):
         fcntl.flock(handle, fcntl.LOCK_EX)
         import cupy as cp
         for i in range(cp.cuda.runtime.getDeviceCount()):
-            props = cp.cuda.runtime.getDeviceProperties(i)
-            if bytes(props["uuid"]) != address.bytes:
+            if device_uuid(i) != address:
                 continue
             with cp.cuda.Device(i):
                 pool = cp.get_default_memory_pool()

@@ -1,5 +1,4 @@
 """Optional one-shot handoff between trusted CPU and CUDA workers on shared storage."""
-import ctypes
 import json
 import os
 from pathlib import Path
@@ -11,6 +10,7 @@ import uuid
 import nibabel as nib
 
 from ..core.geometry import Grid
+from .device import device_uuid
 
 
 def _write(path, payload):
@@ -37,13 +37,7 @@ def _device_uuid(device):
     index = torch.device(device).index
     if index is None:
         index = torch.cuda.current_device()
-    lib = ctypes.CDLL("libcuda.so.1")
-    uid = (ctypes.c_ubyte * 16)()
-    handle = ctypes.c_int()
-    if (lib.cuInit(0) or lib.cuDeviceGet(ctypes.byref(handle), index)
-            or lib.cuDeviceGetUuid(ctypes.byref(uid), handle)):
-        raise RuntimeError("Cannot identify the CUDA device")
-    return "GPU-" + str(uuid.UUID(bytes=bytes(uid)))
+    return "GPU-" + str(device_uuid(index))
 
 
 def _validate_ack(ack, job, frames, expected_uuid):
