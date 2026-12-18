@@ -74,6 +74,13 @@ def eligibility(request):
     return None
 
 
+def _save_receipt(runtime, stats):
+    """Persist the execution record in the node report retained by Nipype."""
+    report = Path(runtime.cwd) / "_report"
+    report.mkdir(exist_ok=True)
+    (report / "warpprep-volume.json").write_text(json.dumps(stats, indent=1))
+
+
 class StreamingSeries(ResampleSeries):
     """Preserve the upstream input/output contract. Errors never silently switch device."""
 
@@ -83,11 +90,10 @@ class StreamingSeries(ResampleSeries):
         start = time.monotonic()
         opts = self.inputs.get_traitsfree()
         cfg = {key[5:]: opts.pop(key) for key in list(opts) if key.startswith("warp_")}
-        receipt = Path(runtime.cwd) / "warpprep-volume.json"
         reason = eligibility(opts)
         if reason:
             result = super()._run_interface(runtime)
-            receipt.write_text(json.dumps(dict(backend="stock", reason=reason)))
+            _save_receipt(runtime, dict(backend="stock", reason=reason))
             return result
         path = fname_presuffix(opts["in_file"], suffix="resampled", newpath=runtime.cwd)
         identifier = cfg.pop("uuid")
@@ -102,6 +108,6 @@ class StreamingSeries(ResampleSeries):
             stats = resample(opts, path, device=device, **cfg)
         stats.update(device_uuid=identifier, wait_and_setup_s=wait, pid=os.getpid(),
                      wall_s=time.monotonic()-start, output=path)
-        receipt.write_text(json.dumps(stats, indent=1))
+        _save_receipt(runtime, stats)
         self._results["out_file"] = path
         return runtime

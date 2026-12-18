@@ -106,7 +106,7 @@ MCFLIRT and enable local CUDA volume resampling, install matching CuPy and
 CUDA libraries alongside fMRIPrep 25.2.5. Set `WARPPREP_VOLUME=cuda` and
 `WARPPREP_VOLUME_UUID` to the full GPU UUID. Start `warpprep-fmriprep` with
 fresh work and output directories. Check the graph counts, eligible volume
-node receipts (`warpprep-volume.json`), stage logs and derivative grids.
+node receipts (`_report/warpprep-volume.json`), stage logs and derivative grids.
 Changing either backend requires a fresh work directory. Do not share
 Nipype caches across versions.
 

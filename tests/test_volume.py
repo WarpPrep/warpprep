@@ -38,3 +38,26 @@ class TestVolume(unittest.TestCase):
                                               ref_file=path)), "unsupported dimensions")
             self.assertEqual(eligibility(dict(transforms=["identity"], inverse=[True])),
                              "inverse requested")
+
+    def test_execution_record_survives_node_cleanup(self):
+        import json
+        from types import SimpleNamespace
+        from nipype.pipeline.engine.utils import clean_working_directory
+        from warpprep.adapters.volume import StreamingSeries, _save_receipt
+
+        with tempfile.TemporaryDirectory() as d:
+            series = StreamingSeries()
+            outputs = series._outputs()
+            keep = Path(d) / "out.nii"
+            keep.touch()
+            outputs.out_file = str(keep)
+            discard = Path(d) / "unlisted.json"
+            discard.touch()
+            stats = dict(backend="cuda", nframes=2)
+            _save_receipt(SimpleNamespace(cwd=d), stats)
+            config = {"execution": dict(remove_unnecessary_outputs=True, keep_inputs=False)}
+            clean_working_directory(outputs, d, series.inputs, ["out_file"], config)
+            self.assertTrue(keep.exists())
+            self.assertFalse(discard.exists())
+            receipt = Path(d) / "_report" / "warpprep-volume.json"
+            self.assertEqual(json.loads(receipt.read_text()), stats)
