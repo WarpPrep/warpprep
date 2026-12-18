@@ -142,3 +142,33 @@ filesystems supporting hard links and directory fsync.
 
 This is an experimental numerical interface. No performance or interchangeability
 claim extends to untested workflows, datasets or software versions.
+
+## Anatomy and surface diagnostics
+
+These optional tools consume completed outputs. They do not launch
+reconstruction, infer anatomical ground truth, or alter the workflow.
+Provide your own models, templates, software licenses and atlas dictionary.
+
+- `warpprep.core.displacement.Displacement.load(path, source_space="native",
+  target_space="template", convention="LPS")` reads a displacement on
+  its source grid. Use millimetres. The convention selects vector components.
+  Point coordinates always use physical RAS. A point map from native to
+  template and a pull map for sampling the native image on a template grid
+  have opposite directions. Supply an independently computed reverse field
+  for `roundtrip_error`. Do not negate a nonlinear field to invert it.
+  The input must already include every transform that the point test needs.
+- `warpprep.adapters.anatomy.Parcellation.restore(seg, ref, dictionary)`
+  takes a discrete volume in the same scanner coordinate system as a 3D
+  reference NIfTI. Supply integer keys including zero. The method maps
+  the reference voxel centres into source voxels and uses nearest neighbours.
+  Use `check_pairs` for lateralization and `dice` only for homologous
+  definitions. Empty pairs return `None`. Keep distinct atlases separate.
+- `warpprep.core.surface.Hemisphere` expects matched white and pial
+  vertices with common face indices, plus a boolean cortex mask. Run
+  `validate()` before using `midpoints(mesh_to_ras)`. A FreeSurfer surface
+  may require a surface-RAS to scanner-RAS conversion and an additional
+  registration to the required image. Supply these explicitly. Use
+  `sample_frame` with the inverse target affine and inspect its support
+  mask. This samples single midpoints. It does not perform ribbon averaging.
+  Edge incidence, topology and orientation checks do not certify local
+  surface accuracy or detect every self-intersection.
