@@ -230,3 +230,30 @@ original SHA-256 digests of the source BOLD, coregistration reference and
 native mask. The helper checks those bytes, the expected graph edge, file
 stems, grids and binary mask. Discard the graph on failure. A consumer
 still needs the referenced derivatives and metadata for a complete output.
+
+### Differentiable pull maps
+
+The optional torch modules `warpprep.core.velocity` and
+`warpprep.core.tensor_cc` expose physical pull maps, stationary velocity
+integration, and a squared local correlation objective with explicit
+intensity gradients. They do not load a trained model. Array order is XYZ,
+with a trailing vector dimension for displacements in RAS millimeters.
+For each output world position x, `Pull(source, target, A)` samples the input
+at A(x + d(x)). Matrix A is a physical map from the output space into the
+input space. Supply the correct grid convention of the image reader.
+
+`padding="zeros"` uses zero extension before trilinear interpolation.
+`padding="half_voxel"` replicates the outer samples within a half voxel
+and returns zero outside. Select explicitly when comparing implementations.
+Velocity integration uses zero extension for the displacements. A field
+from negative time approximates the inverse. Validate support, determinants,
+and round trips on the actual grids. Torch CUDA backward accumulation may
+vary across executions. These research components require separate geometric
+and anatomical validation before any workflow use.
+
+`tensor_local_cc` returns derivatives of the sum over overlapping windows
+for the given active set. Pass the two intensity gradients as the upstream
+vectors to `torch.autograd.grad` on the sampled images. The score is detached.
+Both images must be finite with absolute intensities at most one.
+`bounded=True` recomputes the nonzero extent of the fixed image on each
+call. Bounds narrow only the statistics. Full output shapes are preserved.
