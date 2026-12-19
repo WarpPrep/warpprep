@@ -27,6 +27,31 @@ def fixture():
 
 
 class TestGrid(unittest.TestCase):
+    def test_scaled_integer_decoder(self):
+        rng = np.random.default_rng(739)
+        raw = rng.integers(-32000, 32000, size=(22, 19, 18, 2), dtype=np.int16)
+        with tempfile.TemporaryDirectory() as tmp:
+            for slope in (0.0123, -0.017):
+                for reference in (True, False):
+                    samples = raw[..., 0] if reference else raw
+                    path = Path(tmp) / ("ref.nii.gz" if reference else "source.nii")
+                    img = nib.Nifti1Image(samples, self.aff)
+                    img.header.set_slope_inter(slope, 301.25)
+                    nib.save(img, path)
+                    src = FrameSource.open(path, reference=reference)
+                    expected = samples.astype(np.float32) * np.float32(slope) + np.float32(301.25)
+                    np.testing.assert_array_equal(src.data, expected.T)
+                    self.assertTrue(src.data.flags.c_contiguous)
+                    np.testing.assert_array_equal(nib.load(path).dataobj.get_unscaled(), samples)
+
+    def test_scale_is_float64_percentile(self):
+        rng = np.random.default_rng(713)
+        ref = rng.uniform(0., 1000., self.data.shape[1:]).astype(np.float32)
+        plan = SamplingPlan.prepare(self.grid, ref)
+        xyz = tuple(slice(k, None, 2) for k in plan.phase_xyz)
+        expected = np.percentile(ref.T[xyz].astype(np.float64), 99.5)
+        self.assertEqual(plan.scale, float(expected))
+
     def setUp(self):
         self.data, self.aff = fixture()
         self.grid = Grid(self.data.shape[:0:-1], self.aff)

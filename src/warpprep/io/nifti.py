@@ -29,7 +29,21 @@ class FrameSource:
                 raise ValueError("Use a 3D reference image")
         elif len(image.shape) != 4 or image.shape[3] <= 0:
             raise ValueError("Expected a 4D input series")
-        data = image.get_fdata(dtype=np.float32, caching="unchanged").T
+        proxy = image.dataobj
+        dtype = image.get_data_dtype()
+        # All integer samples up to 16 bits are represented exactly in float32.
+        # Make both scaling steps explicit for scaled NIfTI-1 data. Otherwise
+        # proxy/NumPy versions can round either before or after the addition.
+        if (isinstance(image, nib.Nifti1Image) and not isinstance(image, nib.Nifti2Image)
+                and dtype.kind in "iu" and dtype.itemsize <= 2
+                and (proxy.slope != 1 or proxy.inter != 0)
+                and np.finfo(np.float32).tiny <= abs(proxy.slope)
+                and abs(proxy.slope) * 65536.0 + abs(proxy.inter) < float(np.finfo(np.float32).max)):
+            data = proxy.get_unscaled().astype(np.float32).T
+            np.multiply(data, np.float32(proxy.slope), out=data)
+            np.add(data, np.float32(proxy.inter), out=data)
+        else:
+            data = image.get_fdata(dtype=np.float32, caching="unchanged").T
         if reference and data.ndim == 4:
             data = data[0]
         return cls(grid, np.ascontiguousarray(data), image)

@@ -63,7 +63,9 @@ class SamplingPlan:
             (n - 1) % 2 if name == "anatomical" and d != (-1 if axis == 0 else 1) else 0
             for n, (axis, d) in zip(grid.shape, orientation)
         )
-        scale = float(np.percentile(reference_zyx[tuple(slice(p, None, 2) for p in phase[::-1])], 99.5))
+        # Specify interpolation precision across NumPy versions.
+        samples = reference_zyx[tuple(slice(p, None, 2) for p in phase[::-1])]
+        scale = float(np.percentile(np.asarray(samples, dtype=np.float64), 99.5))
         if not np.isfinite(scale) or scale <= 0:
             raise ValueError("Invalid reference intensity scale")
         return cls(name, phase, scale)
