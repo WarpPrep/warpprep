@@ -359,6 +359,79 @@ relationship between the stored matrix and the sampling matrix. The
 synthetic regression test checks this direction using a nontrivial rotation
 and translation.
 
+### Check injectivity and query an inverse
+
+Call the optional check on a `Displacement` to bind a separate float64
+snapshot. Its map is defined by trilinear interpolation of the displacement
+on the closed source grid. No other interpolation, extrapolation, resampling
+or saved reverse field inherits the result. The check runs only on request.
+
+```python
+from warpprep.core.trilinear import verify_trilinear
+
+checked = verify_trilinear(field)
+if checked.report.certified:
+    answer = checked.inverse(target_ras_mm, tolerance_mm=1e-6)
+    valid = answer.converged
+    source_ras_mm = answer.points[valid]
+```
+
+For source index $i$, physical coordinate $x=o+Li$, and displacement $u$,
+the map is $F(x)=x+u(i)$. Inside a cell its physical derivative is
+$J=(L+D_i u)L^{-1}$. A single constant matrix $P$ with positive determinant
+defines the test. For each cell and each of its eight one-sided corner
+derivatives, the check uses the leading principal minors of
+
+$$
+L^T \left(\tfrac12(PJ+J^TP^T)-10^{-5}I\right)L .
+$$
+
+This symmetric matrix is multi-affine on the cell. It interpolates its
+corner matrices by convex combinations, which preserve positive definiteness.
+Integration along any segment of the convex grid box gives a strictly
+positive inner product between $P(F(x)-F(y))$ and $x-y$ whenever $x\ne y$.
+Thus the map is injective there and has positive physical determinant
+in each cell interior. Face derivatives may differ across cells.
+A left-handed storage grid is valid. Testing only the eight determinants
+would miss some folds.
+
+The implementation uses float64 with roundoff margins and no interval
+arithmetic. `certified` means the numerical sufficient condition passed.
+`reversed` means a negative physical corner determinant beyond the guard
+band was found. `inconclusive` covers all other failures, including some
+valid maps. The latter two outcomes disable inverse queries.
+`min_corner_det` summarizes incident corners only. The three reported
+minor minima refer to the congruence in the displayed formula.
+
+The default seed is an affine least-squares fit on a regular subsample,
+with translation fallback. An optional `initial` supplies an explicit
+source-to-target 4 by 4 affine. The first check uses its inverse linear
+part or a supplied 3 by 3 `preconditioner`. A bounded search may change
+the test matrix using weak eigenvectors of failed cells. Each proposal
+requires a new full scan. This search leaves the point map unchanged.
+Set `refine=False` to disable it.
+
+`inverse` solves for each point with damped Newton steps in the source
+box. Tolerance applies to the forward residual in mm. At a box face the
+solver also requires agreement within a roundoff guard. `InverseStatus`
+distinguishes convergence, exclusion by the axis-aligned bounds of the
+image, stalled steps and iteration limits. The last two leave image
+membership unresolved. Missing points are NaN. Residuals are NaN for
+exclusions and describe the last iterate otherwise. A small residual
+alone provides no measure of anatomical accuracy.
+
+The implementation requires at least two grid points per axis, grid
+extent at most $10^7$ mm per physical axis, affine entries and displacements
+up to $10^6$ in magnitude and query coordinates up to $10^9$ mm. Linear
+parts and test matrices require singular values in $[10^{-4},10^4]$ and
+condition number at most $10^4$. Poor scaling can still be inconclusive.
+Use `backend="numpy"` for the reference implementation or build on Linux
+with `WARPPREP_FIELD=1` for the optional C++17 kernels and select
+`backend="native"`. The default `auto` uses those kernels if present.
+`block_size` bounds NumPy scan batches and `chunk_size` controls point
+batches. The native scan works one cell at a time. Both paths keep the
+same full snapshot in memory.
+
 ### Evaluate a separable scalar field on the CPU
 
 An experimental C++17 operator evaluates float32 tensor products without

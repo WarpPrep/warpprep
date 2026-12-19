@@ -21,18 +21,20 @@ class BuildPackage(build_py):
     def run(self):
         super().run()
         ops = Path(self.build_lib) / "warpprep" / "ops"
-        field = ops / "_field.so"
+        kernels = ("field", "inverse")
         if FIELD:
             compiler = shutil.which(os.getenv("CXX", "c++"))
             if not compiler:
                 raise RuntimeError("The optional field backend needs a C++17 compiler")
-            subprocess.run([
-                compiler, "-O3", "-std=c++17", "-shared", "-fPIC",
-                "-fno-fast-math", "-ffp-contract=off", "native/field.cpp",
-                "-o", str(field),
-            ], check=True)
+            for name in kernels:
+                subprocess.run([
+                    compiler, "-O3", "-std=c++17", "-shared", "-fPIC",
+                    "-fno-fast-math", "-ffp-contract=off", f"native/{name}.cpp",
+                    "-o", str(ops / f"_{name}.so"),
+                ], check=True)
         else:
-            field.unlink(missing_ok=True)
+            for name in kernels:
+                (ops / f"_{name}.so").unlink(missing_ok=True)
         dest = ops / "_geometry.so"
         if not CUDA:
             dest.unlink(missing_ok=True)
