@@ -33,14 +33,37 @@ class Displacement:
         if self.values.shape != (*self.domain.shape, 3) or not np.isfinite(self.values).all():
             raise ValueError("Expected one finite displacement vector per grid point")
 
-    def apply(self, points):
-        """Map physical points from source_space to target_space. Require full support."""
+    def apply(self, points, *, interpolation="linear_displacement"):
+        """Map in-domain RAS points using the declared field sampling convention.
+
+        Linear sampling interpolates displacement components before adding them
+        to each point. Cubic sampling interpolates absolute RAS coordinates.
+        The latter requires one additional scalar grid plus spline workspace.
+        """
+        if interpolation not in ("linear_displacement", "cubic_coordinates"):
+            raise ValueError("Unknown field sampling convention")
         p = np.asarray(points, dtype=np.float64)
         if p.ndim != 2 or p.shape[1] != 3 or not np.isfinite(p).all():
             raise ValueError("Expected finite RAS points of shape (N, 3)")
         ijk = nb.affines.apply_affine(np.linalg.inv(self.domain.affine), p)
         if np.any(ijk < -1e-6) or np.any(ijk > np.array(self.domain.shape)-1+1e-6):
             raise ValueError("Point outside the field domain")
+        if interpolation == "cubic_coordinates":
+            # Allow only the same roundoff at the domain edge as the linear path.
+            ijk = np.clip(ijk, 0, np.asarray(self.domain.shape) - 1)
+            result = np.empty_like(p)
+            axes = np.ogrid[tuple(slice(n) for n in self.domain.shape)]
+            for component, row in enumerate(self.domain.affine[:3]):
+                absolute = self.values[..., component].astype(np.float64, copy=True)
+                absolute += row[3]
+                for scale, axis in zip(row[:3], axes):
+                    absolute += scale * axis
+                result[:, component] = map_coordinates(
+                    absolute, ijk.T, order=3, mode="constant", cval=np.nan, prefilter=True
+                )
+            if not np.isfinite(result).all():
+                raise ValueError("Nonfinite cubic field output")
+            return result
         shift = np.column_stack([
             map_coordinates(v, ijk.T, order=1, mode="nearest")
             for v in np.moveaxis(self.values, -1, 0)

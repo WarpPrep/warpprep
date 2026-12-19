@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "warpprep"
-version = "0.1.0.dev12"
+version = "0.1.0.dev13"
 description = "Research tools for motion estimation and spatial transforms in functional MRI"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.23", "nibabel>=5", "scipy>=1.10"]

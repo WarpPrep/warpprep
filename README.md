@@ -310,3 +310,21 @@ sites. It shares the static terms across frames and keeps out-of-field
 positions. This check requires a prepared plan and an independent reference.
 It does not validate the original inputs, the interpolation kernel, or the
 Jacobian intensity correction. It leaves the normal write path unchanged.
+
+### Check a field at off-grid points
+
+Choose the interpolation convention that produced the reference positions.
+The default for `Displacement.apply(points)` is linear interpolation of
+displacements followed by addition to the physical input points. Use
+`field.apply(points, interpolation="cubic_coordinates")` for cubic
+B-spline interpolation of the full coordinate map. The two operations can
+disagree between samples, even for identical displacements at voxel centers.
+Both require in-domain scanner RAS positions. This optional point diagnostic
+does not change volume resampling, perform grid snapping or extrapolate a
+field beyond its domain.
+
+A type-1 LTA stores an affine in physical coordinates. When checking the
+direction of a transform loaded by nitransforms, account for the inverse
+relationship between the stored matrix and the sampling matrix. The
+synthetic regression test checks this direction using a nontrivial rotation
+and translation.
