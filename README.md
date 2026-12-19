@@ -216,3 +216,17 @@ cutoff undergo direct numerical centering in batches.
 This is an experimental CPU reference. It does not compute a spatial
 warp, field gradient or optimizer update. The workflow and its motion
 metric are unchanged.
+
+### Precomputed reference masks
+
+The optional Python helper
+`warpprep.adapters.reference.attach_native_mask` connects an existing native
+mask to a fresh fMRIPrep 25.2.5 fit graph. It is intended for a single
+compressed echo without fieldmap correction. The default CLI is unchanged.
+
+Before calling the helper, verify the original acquisition, configuration,
+metadata, transforms and immutable cache. Supply a `MaskBinding` with the
+original SHA-256 digests of the source BOLD, coregistration reference and
+native mask. The helper checks those bytes, the expected graph edge, file
+stems, grids and binary mask. Discard the graph on failure. A consumer
+still needs the referenced derivatives and metadata for a complete output.
