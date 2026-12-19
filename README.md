@@ -257,3 +257,32 @@ vectors to `torch.autograd.grad` on the sampled images. The score is detached.
 Both images must be finite with absolute intensities at most one.
 `bounded=True` recomputes the nonzero extent of the fixed image on each
 call. Bounds narrow only the statistics. Full output shapes are preserved.
+
+### Single-level velocity refinement
+
+The optional torch function `warpprep.core.refinement.refine_velocity`
+takes two prepared XYZ images on separate physical grids. Supply
+float64 image tensors in [-1, 1] and a fixed-to-moving RAS affine.
+Choose the pyramid, intensity normalization and antialiasing externally.
+
+```python
+from warpprep.core.refinement import refine_velocity
+from warpprep.core.velocity import Pull, exponentiate
+
+fit = refine_velocity(fixed, moving, fixed_grid, moving_grid, affine,
+                      iterations=iterations, max_step_mm=max_step_mm)
+shift = exponentiate(fit.velocity, fixed_grid)
+plan = Pull(moving_grid, fixed_grid, affine, device=fixed.device)
+result = plan(moving, shift)
+```
+
+Each accepted halfway evaluation supplies the forward pass for the next
+gradient. Rejected trials are discarded. The trace reports every trial
+score and the accepted step fraction, with zero denoting rejection.
+An optional initial velocity uses RAS millimeters on the fixed grid.
+A pyramid should interpolate those components in physical space.
+The smoothing kernel uses voxel units. Prefer isotropic fixed grids.
+The estimated velocity is detached. Evaluate both transform directions,
+overlap and anatomy separately. An improvement in the objective alone
+does not establish anatomical correspondence. No workflow default uses
+this experimental solver.
