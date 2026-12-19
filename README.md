@@ -286,3 +286,27 @@ The estimated velocity is detached. Evaluate both transform directions,
 overlap and anatomy separately. An improvement in the objective alone
 does not establish anatomical correspondence. No workflow default uses
 this experimental solver.
+
+### Inspect a sparse set of sampling locations
+
+For a prepared volume request, check a few points before processing a long
+time series. The points are in target voxel indices and the returned
+locations are in the original source scanner RAS coordinates (millimeters).
+
+```python
+from warpprep.adapters.series import prepare
+from warpprep.core.geometry import Grid
+from warpprep.ops.probes import probe_locations
+
+source, flips, header, plan = prepare(**request)
+grid = Grid(source.shape[:3], source.affine)
+for frame, ras in probe_locations(plan, grid, flips, sites, frames):
+    compare_to_reference(frame, ras)
+```
+
+Supply integer XYZ triples in `sites` and zero-based indices in `frames`.
+The iterator uses the CPU coordinate composition on just the selected
+sites. It shares the static terms across frames and keeps out-of-field
+positions. This check requires a prepared plan and an independent reference.
+It does not validate the original inputs, the interpolation kernel, or the
+Jacobian intensity correction. It leaves the normal write path unchanged.
