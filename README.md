@@ -382,3 +382,41 @@ oblique or distorted target grid remains a separate operation.
 The loop preserves the order of the tensor factors, columns and levels.
 It disables fused multiply-add for this operator. Verify numerical equivalence
 against the required reference implementation on the intended platform.
+
+## Fixed native-surface sampling
+
+`warpprep.ops.projection` is an experimental CPU component for a fixed
+trilinear sampler. The caller supplies the volume geometry and the independent
+surface-to-volume registration. The component has no default workflow hooks.
+
+```python
+from warpprep.ops.projection import probe_frames, projection_matrix, project_series
+
+probes = probe_frames(grid)  # (18, Z, Y, X)
+# sample_at_depth is the caller's trilinear reference operator.
+# Use a fixed vertex order. Each call returns (vertices, channels).
+samples = (sample_at_depth(probes, depth) for depth in fractions)
+matrix = projection_matrix(grid, samples)
+for block in source_blocks:  # (frames, Z, Y, X)
+    consume(project_series(grid, matrix, block))  # (frames, vertices)
+```
+
+The eight corners of any voxel cell have different XYZ parity triples.
+Sampling each parity indicator recovers that corner's interpolation weight.
+Three centered ramps locate the cell, a constant channel checks support,
+and six signed parity indicators resolve offsets near integer sites. The
+matrix averages the separate stencils over equally weighted depths. Keep
+all channels in floating point. Provide each depth separately.
+
+Use only with an intensity-independent, trilinear sampling operation. A
+successful probe check cannot establish which vertices or transform were
+used. Verify coordinates against the source anatomy, check every frame
+against the original operator, and fall back on unexpected support or
+numerical differences. The sparse representation changes summation order.
+Registration, mesh validity, masks, timing metadata and surface file output
+remain the caller's responsibility.
+
+Only reuse trusted matrices with identical grid shape, affine, surfaces,
+vertex order, thickness, mask policy, registration, depth settings and
+sampler build. Invalidate a cache on any change. For very large inputs pass
+bounded time blocks, since the application step allocates float64 workspace.
