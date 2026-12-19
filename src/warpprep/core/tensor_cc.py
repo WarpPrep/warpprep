@@ -19,8 +19,13 @@ class TensorCorrelation:
 
 def _range(x, r):
     indices = []
+    occupied = x != 0.
     for i, n in enumerate(x.shape):
-        has_signal = torch.any(x != 0., dim=tuple(k for k in range(3) if k != i))
+        # Reduce high axes first so the remaining indices stay valid on PyTorch 2.0.
+        has_signal = occupied
+        for axis in (2, 1, 0):
+            if axis != i:
+                has_signal = has_signal.any(dim=axis)
         nz = torch.nonzero(has_signal, as_tuple=True)[0]
         if not nz.numel():
             return None

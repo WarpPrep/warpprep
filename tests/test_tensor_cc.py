@@ -38,6 +38,14 @@ class TestTensorCC(unittest.TestCase):
         self.compare(a[:3, :1], b[:3, :1], radius=7)
         self.compare(b[:3, :1], b[:3, :1]**2, radius=7)
 
+    def test_noncontiguous_support(self):
+        from warpprep.core.tensor_cc import _range
+
+        signal = torch.zeros(9, 13, 17)
+        signal[2:4, 7:9, 1:2] = -1.
+        box = _range(signal.permute(2, 0, 1), 1)
+        self.assertEqual(box, (slice(0, 4), slice(0, 6), slice(5, 11)))
+
     def test_low_variance(self):
         rng = np.random.default_rng(436)
         a = rng.uniform(-1., 1., size=(14, 15, 10))
