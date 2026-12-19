@@ -194,3 +194,25 @@ energy history and step sizes. A lower objective can coexist with local
 distortion. Verify feature recovery, coverage, and geometric quality on
 each chart. This optional research helper does not run in the fMRIPrep
 adapter or estimate cross-subject correspondence.
+
+### Reference gradient for local squared correlation
+
+`warpprep.core.local_cc.local_squared_correlation(fixed, moving, radius=4)`
+expects finite real 3D intensities on a common grid, scaled to [-1, 1].
+This CPU reference returns the score at each center, an active mask and
+both intensity gradients of the sum of scores. Derivatives include every
+overlapping window containing the voxel. Windows stop at the image edge.
+A population variance at or below 1e-10 on either side disables a window.
+The derivative holds this decision fixed. The objective may jump at that
+threshold. Use a consistent intensity scale throughout an experiment.
+
+Set `bounded=True` to restrict work to the current nonzero extent of the
+fixed input plus two window radii. The first radius includes all centers
+that can see the signal. The second includes every sample needed by those
+centers. The returned arrays retain the complete input shape. Recompute
+the extent whenever the input changes. Low-variance windows near the
+cutoff undergo direct numerical centering in batches.
+
+This is an experimental CPU reference. It does not compute a spatial
+warp, field gradient or optimizer update. The workflow and its motion
+metric are unchanged.
