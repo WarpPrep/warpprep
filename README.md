@@ -176,3 +176,21 @@ Provide your own models, templates, software licenses and atlas dictionary.
   mask. This samples single midpoints. It does not perform ribbon averaging.
   Edge incidence, topology and orientation checks do not certify local
   surface accuracy or detect every self-intersection.
+
+### Experimental planar chart diagnostics
+
+`warpprep.core.planar.relax_chart(vertices, faces, initial, iterations=12)`
+accepts a triangular disk with a convex boundary. Use the same vertex
+order in the native 3D coordinates and the initial planar coordinates
+in `[-1,1]^2`. The boundary stays fixed. Either global orientation is
+allowed. A folded initialization or disconnected mesh raises an error.
+
+The energy averages half the squared log area ratio and the shape
+penalty `s1/s2 + s2/s1 - 2` over native surface area. Here `s1` and
+`s2` are the principal stretches after matching total areas. The solver
+reuses one sparse factorization and backtracks to keep oriented areas
+positive. Inspect the returned coordinates, area ratios, stretch ratios,
+energy history and step sizes. A lower objective can coexist with local
+distortion. Verify feature recovery, coverage, and geometric quality on
+each chart. This optional research helper does not run in the fMRIPrep
+adapter or estimate cross-subject correspondence.
