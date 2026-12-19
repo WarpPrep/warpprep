@@ -27,7 +27,8 @@ def select_slots(seconds):
     return active
 
 
-def profile_key(request, output, device, *, threads=1, pigz=None, verify=False, level=1):
+def profile_key(request, output, device, *, threads=1, pigz=None, verify=False,
+                level=1, decoder="gzip", prefetch=0):
     import cupy as cp
 
     source, ref = (nb.load(request[k]) for k in ("in_file", "ref_file"))
@@ -35,7 +36,9 @@ def profile_key(request, output, device, *, threads=1, pigz=None, verify=False, 
     if pigz and not binary:
         raise FileNotFoundError(pigz)
     key = dict(
-        schema=1, gpu=bytes(cp.cuda.runtime.getDeviceProperties(device)["uuid"]).hex(),
+        schema=2, decoder=decoder, prefetch=prefetch,
+        decoder_version=version("isal") if decoder == "isal" else zlib.ZLIB_RUNTIME_VERSION,
+        gpu=bytes(cp.cuda.runtime.getDeviceProperties(device)["uuid"]).hex(),
         cuda=cp.cuda.runtime.runtimeGetVersion(), driver=cp.cuda.runtime.driverGetVersion(),
         cupy=cp.__version__, numpy=np.__version__, fmriprep=version("fmriprep"),
         source_shape=list(source.shape[:3]), target_shape=list(ref.shape[:3]),
@@ -49,9 +52,9 @@ def profile_key(request, output, device, *, threads=1, pigz=None, verify=False, 
     from ..adapters import series
     from ..io import series as io
     from ..ops import resample
-    from . import pipeline
+    from . import fanout, pipeline
     key["implementation"] = [hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest()
-                             for m in (series, io, resample, pipeline)]
+                             for m in (series, io, resample, pipeline, fanout)]
     return key
 
 
@@ -63,12 +66,14 @@ def lookup(profile, key, *, fallback=1):
     return select_slots({int(k): v for k, v in doc["seconds"].items()})
 
 
-def calibrate(request, output, directory, device, *, threads=1, pigz=None, verify=False, level=1):
+def calibrate(request, output, directory, device, *, threads=1, pigz=None, verify=False,
+                level=1, decoder="gzip", prefetch=0):
     """Use a short representative series. Never change the final output path."""
     from ..adapters.series import resample
     from ..io.series import read_frames
 
-    kw = dict(threads=threads, pigz=pigz, level=level, verify=verify)
+    kw = dict(threads=threads, pigz=pigz, level=level, verify=verify,
+              decoder=decoder, prefetch=prefetch)
     key = profile_key(request, output, device, **kw)
     suffix = ".nii.gz" if key["output_gz"] else ".nii"
     seconds = {n: [] for n in (1, 2, 4, 8)}

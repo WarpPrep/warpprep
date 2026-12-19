@@ -66,17 +66,23 @@ def prepare(*, in_file, ref_file, transforms, inverse=(False,), fieldmap=None,
 
 
 def resample(request, output, *, slots=1, device=None, pigz=None, threads=1,
-             level=1, verify=False, host_limit=4 << 30, device_limit=6 << 30):
+             level=1, verify=False, host_limit=4 << 30, device_limit=6 << 30,
+             decoder="gzip", prefetch=0):
     """Process one complete run. Host and device budgets limit in-flight lanes."""
     t = time.monotonic()
     if not isinstance(slots, int) or slots < 1:
         raise ValueError("Supply a positive number of lanes")
+    if type(prefetch) is not int or prefetch < 0:
+        raise ValueError("Invalid prefetch depth")
+    if decoder not in ("gzip", "isal"):
+        raise ValueError("Unsupported input decoder")
     source, flips, header, plan = prepare(**request)
     s = int(np.prod(source.shape[:3]))
     d = int(np.prod(plan.field_hz.shape))
     common = d * 48
     per_lane = 128 * (s + d)
-    if common + slots * per_lane > host_limit:
+    read_buffer = 4 * s * (prefetch + 1) if prefetch else 0
+    if common + slots * per_lane + read_buffer > host_limit:
         raise MemoryError("Host allocation budget exceeded")
     t1 = time.monotonic()
     if device is None:
@@ -85,14 +91,24 @@ def resample(request, output, *, slots=1, device=None, pigz=None, threads=1,
         if common + slots * per_lane > device_limit:
             raise MemoryError("CUDA allocation budget exceeded")
         lanes = plan.cuda_lanes(slots, source.shape[:3], device)
-    source_frames = read_frames(request["in_file"], source, flips)
+    source_frames = read_frames(request["in_file"], source, flips, decoder=decoder)
     t2 = time.monotonic()
     with ordered_sink(output, header, pigz=pigz, threads=threads, level=level,
                       verify=verify) as send:
-        stats = stream_ordered(source_frames, lanes, send)
+        if prefetch:
+            from ..runtime.fanout import share_frames
+
+            def consume(frames):
+                return stream_ordered(frames, lanes, send)
+
+            (stats,), readings = share_frames(source_frames, [consume], depth=prefetch)
+            stats["input_stream"] = readings
+        else:
+            stats = stream_ordered(source_frames, lanes, send)
         t3 = time.monotonic()
     end = time.monotonic()
     return dict(total_s=end-t, prepare_s=t1-t, allocate_s=t2-t1, finish_s=end-t3,
                 nframes=source.shape[3], backend="cpu" if device is None else "cuda",
-                slots=slots, verify=verify, pe_axis=plan.pe_axis, readout=plan.readout,
+                slots=slots, verify=verify, decoder=decoder, prefetch=prefetch,
+                pe_axis=plan.pe_axis, readout=plan.readout,
                 jacobian=plan.jacobian, **stats)

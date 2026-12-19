@@ -11,7 +11,7 @@ import nibabel as nb
 import numpy as np
 
 
-def read_frames(path, image, flips=()):
+def read_frames(path, image, flips=(), *, decoder="gzip"):
     """Decode once, even for a compressed source. Header scaling precedes interpolation."""
     proxy = image.dataobj
     shape = image.shape
@@ -20,7 +20,13 @@ def read_frames(path, image, flips=()):
     dtype = np.dtype(proxy.dtype)
     if dtype.kind not in "fiu":
         raise TypeError("Unsupported voxel type")
-    opener = gzip.open if str(path).endswith(".gz") else open
+    if decoder not in ("gzip", "isal"):
+        raise ValueError("Unsupported input decoder")
+    compressed = str(path).endswith(".gz")
+    opener = gzip.open if compressed else open
+    if compressed and decoder == "isal":
+        from isal import igzip
+        opener = igzip.open
     size = int(np.prod(shape[:3])) * dtype.itemsize
     with opener(path, "rb") as source:
         source.seek(int(proxy.offset))
@@ -34,7 +40,7 @@ def read_frames(path, image, flips=()):
             if flips:
                 data = np.flip(data, axis=flips)
             yield np.asfortranarray(data, dtype=np.float32)
-        if opener is gzip.open:
+        if compressed:
             source.read(1)  # let gzip check the input trailer
 
 

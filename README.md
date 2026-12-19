@@ -147,6 +147,36 @@ filesystems supporting hard links and directory fsync.
 This is an experimental numerical interface. No performance or interchangeability
 claim extends to untested workflows, datasets or software versions.
 
+## Experimental series I/O
+
+The Python series adapter and worker pool accept `decoder="gzip"` and
+`prefetch=0` by default. Install the `fast-gzip` extra for
+`decoder="isal"`. A positive prefetch depth permits that many queued
+frames in addition to active work. Account for the source frame and queue
+storage in the host budget. Use the same decoder and depth for calibration.
+Changing either invalidates the profile. An unavailable requested decoder or
+an invalid gzip trailer on a completed stream fails the request. These options
+do not enable a second read of delivered files.
+
+`runtime.fanout.share_frames` hands read-only views to consumers that are
+ready together. Supply a fresh buffer per frame and consume each iterator
+fully. A slow consumer limits the group. Keep earlier prerequisites on their
+own schedule. Consumers are responsible for separate transforms, temporary
+files and group publication. Never resample the result of another consumer
+to generate a second target.
+
+`io.delivery.derivative_writer` prepares an unscaled little-endian
+float32 NIfTI-1 header for a specified output space and repetition time.
+Use it only with a known output grid and independently established timing
+and unit conventions. After successful close, `publish_compressed` can use
+the writer's in-memory receipt to copy the same gzip bytes to a fresh path.
+Use a private, single-writer directory and an unchanged file. Receipts do
+not validate untrusted inputs or replace a cross-run cache manifest.
+The caller remains responsible for comparing all required header fields,
+constructing derivative paths and sidecars, and committing the complete
+result. Keep the workflow's original writer for unsupported cases.
+The workflow adapter does not enable this experimental delivery path.
+
 ## Anatomy and surface diagnostics
 
 These optional tools consume completed outputs. They do not launch
