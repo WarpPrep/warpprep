@@ -1,1 +1,2 @@
 include native/*.cu
+include native/*.cpp

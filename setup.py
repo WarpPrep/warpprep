@@ -1,4 +1,4 @@
-"""The optional native CUDA kernels use a plain C ABI and the active torch stream."""
+"""Optional CPU and CUDA kernels use a C ABI."""
 import os
 import re
 import shutil
@@ -8,18 +8,32 @@ from pathlib import Path
 from setuptools import Distribution, setup
 from setuptools.command.build_py import build_py
 
+FIELD = os.getenv("WARPPREP_FIELD", "0") == "1"
 CUDA = os.getenv("WARPPREP_CUDA", "0") == "1"
 
 
 class BinaryDistribution(Distribution):
     def has_ext_modules(self):
-        return CUDA
+        return CUDA or FIELD
 
 
 class BuildPackage(build_py):
     def run(self):
         super().run()
-        dest = Path(self.build_lib) / "warpprep" / "ops" / "_geometry.so"
+        ops = Path(self.build_lib) / "warpprep" / "ops"
+        field = ops / "_field.so"
+        if FIELD:
+            compiler = shutil.which(os.getenv("CXX", "c++"))
+            if not compiler:
+                raise RuntimeError("The optional field backend needs a C++17 compiler")
+            subprocess.run([
+                compiler, "-O3", "-std=c++17", "-shared", "-fPIC",
+                "-fno-fast-math", "-ffp-contract=off", "native/field.cpp",
+                "-o", str(field),
+            ], check=True)
+        else:
+            field.unlink(missing_ok=True)
+        dest = ops / "_geometry.so"
         if not CUDA:
             dest.unlink(missing_ok=True)
             return

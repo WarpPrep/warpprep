@@ -328,3 +328,27 @@ direction of a transform loaded by nitransforms, account for the inverse
 relationship between the stored matrix and the sampling matrix. The
 synthetic regression test checks this direction using a nontrivial rotation
 and translation.
+
+### Evaluate a separable scalar field on the CPU
+
+An experimental C++17 operator evaluates float32 tensor products without
+forming a three-dimensional sparse interpolation matrix. On Linux, enable
+it with `WARPPREP_FIELD=1` when building the wheel. This option is independent
+of CUDA. Existing workflows do not call the operator automatically.
+
+```python
+from warpprep.ops.field import evaluate_field
+
+volume = evaluate_field([(coefficients, (wx, wy, wz))])
+```
+
+Supply a finite float32 coefficient volume and three float32 CSR matrices
+with strictly increasing column indices in each row. Each matrix maps the
+coefficients along one axis to samples on that output axis. Provide additional
+levels in accumulation order. Their output grids must match. The caller
+defines the physical axes and all boundary conditions. Projection into an
+oblique or distorted target grid remains a separate operation.
+
+The loop preserves the order of the tensor factors, columns and levels.
+It disables fused multiply-add for this operator. Verify numerical equivalence
+against the required reference implementation on the intended platform.
