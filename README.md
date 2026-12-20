@@ -614,3 +614,80 @@ interpolant, a rasterized composition, rounded output coordinates, or
 anatomical correspondence. Use `backend="python"` for the small-grid
 reference. For large grids use the optional C++17 CPU implementation
 with 128-bit integer support and `WARPPREP_FIELD=1` during build.
+
+## Single-scale symmetric registration
+
+The optional solver refines two maps to a common halfway space. It reuses
+the same local statistics in both directions, smooths the increments,
+composes each update, then refines the inverse maps. The CPU implementation
+uses C++17 and OpenMP. The CUDA implementation keeps all four fields on the
+selected device for the duration of a scale.
+
+Build a wheel from a clean source tree on Linux. Set
+`WARPPREP_SYMMETRIC=cpu`, `cuda`, or `both` before building. The default
+is `off`. CUDA builds require nvcc and accept `WARPPREP_CUDA_ARCH` as a
+numeric compute capability. These switches are independent of
+`WARPPREP_FIELD` and `WARPPREP_CUDA`. Rebuild without a cached wheel when
+changing build options. The backend must be selected on each call.
+
+~~~sh
+WARPPREP_SYMMETRIC=cpu python -m pip install --no-cache-dir .
+~~~
+
+~~~python
+import numpy as np
+from warpprep import Grid
+from warpprep.ops.symmetric import solve_level
+
+grid = Grid((19, 17, 15), np.eye(4))
+z, y, x = np.indices(grid.shape[::-1], dtype=np.float32)
+fixed = np.exp(-((x - 8)**2 + (y - 7)**2 + (z - 6)**2) / 30)
+moving = np.roll(fixed, 1, axis=2)
+result = solve_level(
+    fixed, moving, fixed_grid=grid, moving_grid=grid, domain=grid,
+    backend="cpu", threads=2, iterations=4, work_units=8,
+    stop=lambda step: step.number == 3,
+)
+assert result.stopped and len(result.history) == 3
+~~~
+
+Grids describe voxel indices in XYZ order and map them into RAS millimeters.
+Images have float32 storage in ZYX order. Each field has shape (Z, Y, X, 3)
+with physical XYZ components in millimeters. The domain must have a signed
+diagonal basis. Each source image can have its own oblique grid. Pass
+`linear_queue=(A, B, C)` to sample the moving image at `A(B(C(p)))` after
+applying its inverse half field. Use homogeneous RAS matrices and preserve
+their order. Up to four orientation-preserving linear components are
+supported. Inputs must stay unchanged throughout a call.
+
+A host with precomputed inverse bases can pass
+`world_to_index_bases=(domain_inverse, fixed_inverse, moving_inverse)`.
+Each optional entry is a float64 3 by 3 matrix mapping RAS displacements
+to continuous XYZ index offsets. Use `None` to derive an entry from its
+grid. Both matrix products with the grid basis must agree with the
+identity to within 5e-13 per element. Translation comes from the grid
+origin. Reusing the original inverse can preserve exact sample locations
+on oblique images where a second inversion introduces rounding.
+
+The host supplies already smoothed images and optional initial half fields.
+The operator uses a dense single channel, a radius-four local correlation
+window, a discrete Gaussian of variance three in voxel units for updates,
+zero field boundary values and no total-field smoothing. A degenerate
+covariance receives the unit correlation fallback. Two directional scores
+are returned as negative local squared correlation means. The callback
+sees scores evaluated before each update and runs after that update.
+Returning true ends the scale. Omitting the callback runs the requested
+number of steps. The reduction order depends on `work_units`, which controls
+the number of z slabs independently of CPU threads. Small floating-point
+differences can change the stopping step. Reported workspace bytes cover
+the native temporary buffers on the selected backend. Callers must budget
+separately for host inputs, output copies and runtime overhead.
+
+The four returned arrays are the fixed and moving maps to the middle and
+their respective inverses. The moving map uses the prealigned coordinates.
+For a fixed-to-moving pull, apply the fixed map, then the inverse moving
+map, then the linear queue. The caller is responsible for preprocessing,
+initialization, multiscale adaptation, convergence monitoring, final map
+composition and checks of geometric validity. No topology guarantee follows
+from convergence. This module is experimental and has no automatic dispatch
+from either command-line workflow.
