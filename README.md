@@ -555,3 +555,62 @@ positive. Use one-sided derivatives at grid interfaces. This statement
 concerns the continuous real-valued representation. Finite precision,
 downstream regridding, field-of-view coverage and anatomical accuracy are
 separate concerns.
+
+## Monotone trilinear pull maps
+
+`MonotonePull` reads a trilinear grid of **absolute target voxel indices**.
+The input array has dtype float32 and shape (X, Y, Z, 3) in domain grid order.
+Both grid affines map voxel indices to physical RAS coordinates in millimetres.
+
+~~~python
+import numpy as np
+from warpprep.core.geometry import Grid
+from warpprep.core.monotone import MonotonePull
+
+shape = (5, 6, 7)
+domain = Grid(shape, np.eye(4))
+target = Grid(shape, np.eye(4))
+indices = np.moveaxis(np.indices(shape, dtype=np.float32), 0, -1)
+pull = MonotonePull(domain, target, indices,
+                    domain_space="template", target_space="acquisition")
+sample = pull.apply(np.array([[1.25, 2., 4.]]))
+assert pull.report.preserved and sample.supported.all()
+np.testing.assert_allclose(sample.points, [[1.25, 2., 4.]])
+~~~
+
+The constructor copies the array. By default it returns only if it can
+certify the original trilinear function. An inconclusive valid test raises
+`AdjustmentRequired` with the report attached. Invalid inputs, an invalid
+starting basis and unsupported ranges raise `ValueError`. Set
+`coordinate_basis` to propose a 3 by 3 witness in index coordinates.
+The default tries a sparse affine fit. Up to four further proposals can
+follow unless `refine=False`. The search is heuristic. Every accepted
+proposal passes the same integer checks. A failed proof can occur even
+for a globally invertible map.
+
+With `allow_adjustment=True`, inspect `report.fraction` and
+`report.max_node_change_mm`. For a basis C, grid centre c and input q,
+the adjusted function is the convex combination with weight alpha on q
+and weight 1 - alpha on q(c) + inv(C)(x - c). This changes the transform
+when alpha is below one. The report estimates the largest displacement
+change over the box from the grid nodes. A convex combination of node
+differences bounds every trilinear difference in each cell.
+
+For each cell corner the algorithm requires the symmetric part of
+(1 - alpha) I + alpha C Dq to exceed 2^-16 I in the positive definite
+order. Quantization at scale 2^20 includes an extra guard of 6 units for
+rounding. The Jacobian in a trilinear cell is a convex combination of its
+one-sided corner values. Integrating the lower bound along each segment
+in the box proves injectivity. The straight line from the identity to a
+matrix with positive definite symmetric part stays nonsingular. The
+orientation of C also accounts for both voxel bases so the physical
+Jacobian is positive inside each cell. On shared faces use the one-sided
+limits. This result covers the specified continuous map on its closed
+domain, with no claim of surjectivity onto a target field of view.
+
+Points outside the domain are rejected apart from roundoff near a face.
+Target support is reported separately. No guarantee transfers to a new
+interpolant, a rasterized composition, rounded output coordinates, or
+anatomical correspondence. Use `backend="python"` for the small-grid
+reference. For large grids use the optional C++17 CPU implementation
+with 128-bit integer support and `WARPPREP_FIELD=1` during build.

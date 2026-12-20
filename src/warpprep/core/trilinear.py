@@ -112,12 +112,17 @@ def _estimate(values, basis, origin):
 
 def _refit(p, values, basis, failed):
     """Find a nearby output coordinate system using separating eigenvectors."""
-    from scipy.optimize import LinearConstraint, minimize
-
     indices = np.column_stack(np.unravel_index(failed, np.array(values.shape[:3])-1))
     k = np.concatenate([_ops._corner_columns(values, basis, indices, corner)
                         for corner in _ops._CORNERS])
     w = p @ k @ np.linalg.inv(basis)
+    return _adjusted_coordinates(w, p)
+
+
+def _adjusted_coordinates(w, p):
+    """Seek a small left correction for derivative samples already in the p basis."""
+    from scipy.optimize import LinearConstraint, minimize
+
     q = np.eye(3)
     identity = q.ravel().copy()
     rows = []
@@ -132,7 +137,7 @@ def _refit(p, values, basis, failed):
         need = lam[:, 0] < .01 - 1.e-8
         if not need.any():
             result = q @ p
-            if _usable(result) and np.linalg.det(result) > 0:
+            if _usable(result) and np.linalg.det(result)*np.linalg.det(p) > 0:
                 return result
             break
         v = vec[need, :, 0]
