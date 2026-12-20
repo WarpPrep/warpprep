@@ -21,7 +21,7 @@ class BuildPackage(build_py):
     def run(self):
         super().run()
         ops = Path(self.build_lib) / "warpprep" / "ops"
-        kernels = ("field", "inverse")
+        kernels = ("field", "inverse", "layers")
         if FIELD:
             compiler = shutil.which(os.getenv("CXX", "c++"))
             if not compiler:

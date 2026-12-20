@@ -493,3 +493,65 @@ Only reuse trusted matrices with identical grid shape, affine, surfaces,
 vertex order, thickness, mask policy, registration, depth settings and
 sampler build. Invalidate a cache on any change. For very large inputs pass
 bounded time blocks, since the application step allocates float64 workspace.
+
+## Contractive displacement chains
+
+A chain retains small displacement fields in evaluation order. Use this
+representation when those steps are available and the map between grid points
+matters. Evaluating the final positions on a grid and fitting one new field
+through them can change both the map and its orientation.
+
+~~~python
+import numpy as np
+from warpprep import Grid
+from warpprep.core.displacement import Displacement
+from warpprep.core.layers import ContractiveChain, ContractiveStep
+
+grid = Grid((8, 8, 8), np.eye(4))
+u = np.zeros((*grid.shape, 3))
+u[..., 0] = np.arange(8)[:, None, None] * 0.02
+step = ContractiveStep(Displacement(grid, u, "local", "local"), repetitions=4)
+chain = ContractiveChain([step])
+sample = chain.apply([[2., 3., 4.]])
+back = chain.inverse(sample.points)
+usable = back.converged & ~back.extrapolated & ~sample.extrapolated
+~~~
+
+- Coordinates and displacement components are RAS millimetres. Consecutive
+  named spaces must match. Supply steps in point application order. A
+  repeated step stores one immutable field snapshot. Repetition composes
+  the function with itself and changes the result.
+- The evaluator linearly interpolates the displacement along each axis.
+  It clamps the field lookup to the grid box and adds the displacement
+  to the original position. The per-point flag records any out-of-grid
+  lookup along the forward path. Image support needs its own check.
+- The constructor rejects a step unless it can bound the displacement's
+  Lipschitz constant below one with a numerical margin. This is sufficient.
+  A rejected field may still be injective. The API never shrinks a field
+  or splits it into smaller steps.
+- The inverse iterates each step in reverse order and then verifies the
+  entire forward residual. Check the per-point status before using a row.
+  Failed points are NaN. The residual tolerance is measured in the target
+  space. Source-coordinate error can be larger.
+- Use backend="numpy" for the array implementation. With WARPPREP_FIELD=1
+  during installation, backend="native" runs the ordered steps in C++.
+  The default "auto" uses the native kernel when available. Both routes
+  use double precision for the stored fields and query arithmetic.
+
+For a grid basis B and maximum lengths b of parallel displacement differences,
+each directional derivative in a unit physical direction t is bounded by
+the sum of b_i times the magnitude of component i of inverse(B) t. This
+follows from the convex weights on the four parallel edges in each cell.
+The same bound holds under clamping. Maximizing over t gives the maximum
+of the norms of inverse(B).T times (sign * b) over the eight sign triples.
+The implementation pads edge magnitudes for double precision and checks
+both the basis and the stored inverse.
+
+For a bound k < 1, any two points remain at least (1-k) times their
+original distance apart. The inverse step solves x = y - u(x) by contraction.
+At differentiable points, scaling the displacement continuously from zero
+to its final value keeps the Jacobian nonsingular, hence orientation is
+positive. Use one-sided derivatives at grid interfaces. This statement
+concerns the continuous real-valued representation. Finite precision,
+downstream regridding, field-of-view coverage and anatomical accuracy are
+separate concerns.
